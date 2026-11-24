@@ -85,3 +85,15 @@ def test_analyze_route_symbol_surface(detector):
     assert not hasattr(detector, "reset_temporal_state")
     for name in ("get_session", "reset_meeting", "drop_meeting", "analyze_frame"):
         assert callable(getattr(detector, name, None)), name
+
+
+def test_candidate_dashboard_renders_green_room_and_wasm(client):
+    resp = client.get("/candidate_dashboard/GREEN1")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert "green-room-modal" in html
+    assert "green-room-video" in html
+    assert "btn-enter-meeting" in html
+    assert "wasm_proctoring.js" in html
+    assert "greenroom.js" in html
+

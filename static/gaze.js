@@ -85,11 +85,53 @@ function stopMLProcessing() {
     console.log("ML processing loop stopped.");
 }
 
+function handleProctoringVerdict(data) {
+    if (!data) return;
+    totalGazeFrames++;
+
+    // Apply false positive reduction
+    const processedData = applyFalsePositiveReduction(data);
+    updateGazeUI(processedData);
+
+    // Liveness rides the same response (see proctoring.js handleLivenessResult)
+    if (processedData.liveness && typeof window.handleLivenessResult === "function") {
+        window.handleLivenessResult(processedData.liveness);
+    }
+
+    // Update Live Eye Analysis PiP locally if annotated frame exists
+    if (processedData.annotatedFrame) {
+        const img = document.getElementById("annotated-gaze-feed");
+        if (img) img.src = processedData.annotatedFrame;
+    }
+
+    // Broadcast gaze data to other participants (interviewer) via socket
+    if (typeof socket !== "undefined" && socket && socket.connected) {
+        socket.emit("gaze_update", {
+            meetingId: MEETING_ID,
+            gazeData: processedData,
+        });
+    }
+}
+
 async function processFrame() {
     if (!isCandidateProctoringRole()) return;
     if (!videoElement || videoElement.paused || videoElement.ended) return;
     if (videoElement.readyState < 2) return; // FIX: Wait until video has data
 
+    // 1. Client-Side WebAssembly (WASM) Fast Path (Zero Server RAM / Zero Network Latency)
+    if (window.wasmProctoringEngine && window.wasmProctoringEngine.isReady()) {
+        try {
+            const wasmVerdict = await window.wasmProctoringEngine.analyzeFrame(videoElement);
+            if (wasmVerdict) {
+                handleProctoringVerdict(wasmVerdict);
+                return;
+            }
+        } catch (e) {
+            console.warn("[ML] WASM frame processing failed, falling back to server:", e);
+        }
+    }
+
+    // 2. Server-Side Fallback Path: Draw frame to canvas and POST to /analyze
     ctx.drawImage(
         videoElement,
         0,
@@ -177,30 +219,7 @@ async function sendFrameForGazeAnalysis() {
         }
 
         const data = await response.json();
-        totalGazeFrames++;
-        
-        // Apply false positive reduction
-        const processedData = applyFalsePositiveReduction(data);
-        updateGazeUI(processedData);
-
-        // Liveness rides the same response (see proctoring.js handleLivenessResult)
-        if (processedData.liveness && typeof window.handleLivenessResult === "function") {
-            window.handleLivenessResult(processedData.liveness);
-        }
-
-        // Update Live Eye Analysis PiP locally (backend throttles re-encode to 2s)
-        if (processedData.annotatedFrame) {
-            const img = document.getElementById("annotated-gaze-feed");
-            if (img) img.src = processedData.annotatedFrame;
-        }
-
-        // Broadcast gaze data to other participants (interviewer) via socket
-        if (typeof socket !== "undefined" && socket && socket.connected) {
-            socket.emit("gaze_update", {
-                meetingId: MEETING_ID,
-                gazeData: processedData
-            });
-        }
+        handleProctoringVerdict(data);
     } catch (error) {
         backendAvailable = false;
         stopMLProcessing();

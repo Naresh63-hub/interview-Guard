@@ -60,6 +60,10 @@
                         <i class="ph ph-wifi-high" id="badge-network-icon"></i>
                         <span id="badge-network-label">Net: Ready</span>
                     </div>
+                    <div class="status-badge" id="badge-ai-engine" title="Proctoring Inference Mode">
+                        <i class="ph ph-cpu" id="badge-ai-engine-icon"></i>
+                        <span id="badge-ai-engine-label">AI: Ready</span>
+                    </div>
                 </div>
 
                 <div class="session-info">
@@ -233,6 +237,15 @@
                                         <i class="ph-fill ph-file-text"></i>
                                         <span>Notes</span>
                                     </button>
+                                    <button
+                                        class="icon-btn"
+                                        type="button"
+                                        id="btn-device-setup"
+                                        title="Audio & Video Setup"
+                                    >
+                                        <i class="ph-fill ph-sliders"></i>
+                                        <span>Setup</span>
+                                    </button>
                                     {% block settings_button %}{% endblock %}
                                 </div>
 
@@ -368,6 +381,92 @@
                         onclick="endInterview()"
                     >
                         End Session
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ═══════════════════ PRE-CALL GREEN ROOM DIAGNOSTIC ═══════════════════ -->
+        <div
+            id="green-room-modal"
+            class="green-room-overlay"
+            style="display: none;"
+        >
+            <div class="green-room-card">
+                <div class="green-room-header">
+                    <div class="green-room-title-area">
+                        <div class="green-room-icon"><i class="ph-fill ph-check-shield"></i></div>
+                        <div>
+                            <h2>Interview Readiness Check</h2>
+                            <p>Verify camera, microphone, and system settings before joining</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="green-room-body">
+                    <!-- Left: Camera Preview & Device Controls -->
+                    <div class="green-room-preview-col">
+                        <div class="green-room-video-container">
+                            <video id="green-room-video" autoplay muted playsinline></video>
+                            <div class="green-room-video-overlay" id="green-room-video-status">
+                                <span class="dot green-dot"></span> Camera Active
+                            </div>
+                        </div>
+
+                        <div class="green-room-device-selects">
+                            <div class="device-select-group">
+                                <label for="green-room-cam-select"><i class="ph ph-video-camera"></i> Camera</label>
+                                <select id="green-room-cam-select" class="meeting-input select-device"></select>
+                            </div>
+                            <div class="device-select-group">
+                                <label for="green-room-mic-select"><i class="ph ph-microphone"></i> Microphone</label>
+                                <select id="green-room-mic-select" class="meeting-input select-device"></select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right: Diagnostic Checklist & Audio Tester -->
+                    <div class="green-room-diagnostics-col">
+                        <div class="diagnostic-card">
+                            <h4>Microphone Activity</h4>
+                            <div class="audio-level-container">
+                                <div class="audio-level-bar" id="green-room-audio-bar" style="width: 0%;"></div>
+                            </div>
+                            <p class="audio-hint">Speak to confirm your microphone is responding.</p>
+                            <div style="margin-top: 0.85rem; display: flex; align-items: center; gap: 0.75rem;">
+                                <button class="btn secondary small" type="button" id="btn-test-sound">
+                                    <i class="ph-fill ph-speaker-high"></i> Test Speaker
+                                </button>
+                                <span id="sound-test-status" style="font-size: 0.8rem; color: #94a3b8;"></span>
+                            </div>
+                        </div>
+
+                        <div class="diagnostic-checklist">
+                            <h4>System Health Diagnostics</h4>
+                            <div class="check-item" id="diag-cam">
+                                <i class="ph-fill ph-check-circle check-icon success"></i>
+                                <span>Camera Access Granted</span>
+                            </div>
+                            <div class="check-item" id="diag-mic">
+                                <i class="ph-fill ph-check-circle check-icon success"></i>
+                                <span>Microphone Connected</span>
+                            </div>
+                            <div class="check-item" id="diag-net">
+                                <i class="ph-fill ph-check-circle check-icon success"></i>
+                                <span id="diag-net-text">WebRTC Signaling & ICE Ready</span>
+                            </div>
+                            <div class="check-item" id="diag-ai">
+                                <i class="ph-fill ph-check-circle check-icon success"></i>
+                                <span id="diag-ai-text">Integrity & Proctoring Engine Armed</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="green-room-footer">
+                    <span class="session-id-tag">Session ID: <strong>{{ meeting_id }}</strong></span>
+                    <button class="btn primary large" type="button" id="btn-enter-meeting">
+                        <i class="ph-fill ph-video"></i> Enter Interview Room
                     </button>
                 </div>
             </div>

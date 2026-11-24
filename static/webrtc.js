@@ -943,31 +943,36 @@ async function startWebcam() {
             return;
         }
 
-        try {
-            localStream = await navigator.mediaDevices.getUserMedia({
-                video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
-                audio: {
-                    echoCancellation: true,
-                    noiseSuppression: true,
-                    autoGainControl: true,
-                },
-            });
-            window.localStream = localStream; // Make globally accessible
-        } catch {
-            console.warn("High-res video failed, falling back to basic constraints.");
+        if (window.localStream && window.localStream.active && window.localStream.getTracks().length > 0) {
+            localStream = window.localStream;
+            console.log("[WebRTC] Reusing active localStream from Green Room device setup.");
+        } else {
             try {
                 localStream = await navigator.mediaDevices.getUserMedia({
-                    video: true,
-                    audio: true,
+                    video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true,
+                    },
                 });
                 window.localStream = localStream; // Make globally accessible
             } catch {
-                console.warn("Video+Audio failed, falling back to Video only.");
-                localStream = await navigator.mediaDevices.getUserMedia({
-                    video: true,
-                    audio: false,
-                });
-                window.localStream = localStream; // Make globally accessible
+                console.warn("High-res video failed, falling back to basic constraints.");
+                try {
+                    localStream = await navigator.mediaDevices.getUserMedia({
+                        video: true,
+                        audio: true,
+                    });
+                    window.localStream = localStream; // Make globally accessible
+                } catch {
+                    console.warn("Video+Audio failed, falling back to Video only.");
+                    localStream = await navigator.mediaDevices.getUserMedia({
+                        video: true,
+                        audio: false,
+                    });
+                    window.localStream = localStream; // Make globally accessible
+                }
             }
         }
 
