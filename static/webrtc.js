@@ -45,6 +45,114 @@ const ADVANCED_ICE_SERVERS = {
     bundlePolicy: "max-bundle"
 };
 
+let activeIceConfiguration = { ...ADVANCED_ICE_SERVERS };
+let iceServersFetched = false;
+
+async function fetchDynamicIceServers() {
+    if (iceServersFetched) return activeIceConfiguration;
+    try {
+        const origin = (typeof API_BASE_ORIGIN !== 'undefined' && API_BASE_ORIGIN) ? API_BASE_ORIGIN : window.location.origin;
+        const meetingParam = encodeURIComponent(window.MEETING_ID || (typeof MEETING_ID !== 'undefined' ? MEETING_ID : "") || "");
+        const res = await fetch(`${origin}/api/ice-servers?meetingId=${meetingParam}`, {
+            credentials: 'include'
+        });
+        if (res.ok) {
+            const data = await res.json();
+            if (data && data.iceServers && Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+                activeIceConfiguration = data;
+                iceServersFetched = true;
+                console.log("[WebRTC] Successfully loaded dynamic ICE servers:", data.iceServers.length);
+            }
+        }
+    } catch (err) {
+        console.warn("[WebRTC] Using built-in ICE servers:", err);
+    }
+    return activeIceConfiguration;
+}
+
+// Prefetch dynamic ICE servers early
+if (typeof window !== "undefined") {
+    fetchDynamicIceServers().catch(() => {});
+}
+
+// ─── Network Quality Monitoring ───────────────────────────────────────────────
+let networkMonitorInterval = null;
+
+function updateNetworkBadge(quality, rtt, lossPercent) {
+    const badge = document.getElementById("badge-network");
+    const label = document.getElementById("badge-network-label");
+    const icon = document.getElementById("badge-network-icon");
+    if (!badge || !label) return;
+
+    let badgeClass = "status-badge green";
+    let iconClass = "ph ph-wifi-high";
+    let text = `Net: ${quality}`;
+
+    if (quality === "Poor") {
+        badgeClass = "status-badge red";
+        iconClass = "ph ph-wifi-low";
+    } else if (quality === "Fair") {
+        badgeClass = "status-badge yellow";
+        iconClass = "ph ph-wifi-medium";
+    } else if (quality === "Offline" || quality === "Reconnecting") {
+        badgeClass = "status-badge red";
+        iconClass = "ph ph-wifi-slash";
+    }
+
+    if (rtt !== null && rtt !== undefined && quality !== "Offline" && quality !== "Reconnecting") {
+        text = `Net: ${quality} (${rtt}ms)`;
+    }
+
+    badge.className = badgeClass;
+    label.textContent = text;
+    if (icon) icon.className = iconClass;
+}
+
+function startNetworkQualityMonitor(pc) {
+    if (networkMonitorInterval) clearInterval(networkMonitorInterval);
+    networkMonitorInterval = setInterval(async () => {
+        if (!pc || pc.connectionState !== "connected") {
+            if (pc && (pc.connectionState === "disconnected" || pc.connectionState === "failed")) {
+                updateNetworkBadge("Reconnecting");
+            }
+            return;
+        }
+
+        try {
+            const stats = await pc.getStats();
+            let rtt = null;
+            let packetsLost = 0;
+            let packetsReceived = 0;
+
+            stats.forEach((report) => {
+                if (report.type === "candidate-pair" && report.state === "succeeded") {
+                    if (typeof report.currentRoundTripTime !== "undefined") {
+                        rtt = Math.round(report.currentRoundTripTime * 1000);
+                    }
+                } else if (report.type === "inbound-rtp" && report.kind === "video") {
+                    packetsLost = report.packetsLost || 0;
+                    packetsReceived = report.packetsReceived || 0;
+                }
+            });
+
+            let quality = "Good";
+            const totalPackets = packetsLost + packetsReceived;
+            const lossRate = totalPackets > 0 ? packetsLost / totalPackets : 0;
+
+            if (rtt !== null) {
+                if (rtt > 350 || lossRate > 0.10) {
+                    quality = "Poor";
+                } else if (rtt > 180 || lossRate > 0.04) {
+                    quality = "Fair";
+                }
+            }
+            updateNetworkBadge(quality, rtt, Math.round(lossRate * 100));
+        } catch (err) {
+            // Stats check is best-effort
+        }
+    }, 3000);
+}
+
 let makingOffer = false;
 let ignoreOffer = false;
 let watchdogStarted = false;
@@ -93,7 +201,7 @@ function addIceCandidateSafely(candidate) {
 }
 
 function createPeerConnection() {
-    const pc = new RTCPeerConnection(ADVANCED_ICE_SERVERS);
+    const pc = new RTCPeerConnection(activeIceConfiguration);
 
     pc.onicecandidate = (evt) => {
         if (evt.candidate && window.socket && window.socket.connected) {
@@ -108,6 +216,7 @@ function createPeerConnection() {
     pc.onconnectionstatechange = () => {
         console.log("WebRTC Connection State:", pc.connectionState);
         if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
+            updateNetworkBadge("Reconnecting");
             if (typeof UI_UPDATER !== 'undefined') {
                 UI_UPDATER.addAuditAlert("Network Issue", "Video connection dropped. Attempting recovery.", "", true);
             }
@@ -130,9 +239,13 @@ function createPeerConnection() {
                 }, 3000);
             }
         } else if (pc.connectionState === 'connected') {
+            startNetworkQualityMonitor(pc);
+            updateNetworkBadge("Good");
             if (typeof UI_UPDATER !== 'undefined') {
                 UI_UPDATER.addAuditAlert("Connection Restored", "Video connection stabilized.");
             }
+        } else if (pc.connectionState === 'closed') {
+            updateNetworkBadge("Offline");
         }
     };
 
@@ -1155,10 +1268,15 @@ function handleMeetingEnded(message) {
     }
 
     // Close peer connection
+    if (networkMonitorInterval) {
+        clearInterval(networkMonitorInterval);
+        networkMonitorInterval = null;
+    }
     if (peerConnection) {
         peerConnection.close();
         peerConnection = null;
     }
+    updateNetworkBadge("Offline");
 
     // Stop proctoring and ML loops
     if (typeof stopMLProcessing === "function") {

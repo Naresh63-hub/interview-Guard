@@ -16,6 +16,8 @@ class SupabaseDatabase:
     def __init__(self):
         self.supabase: Optional[Client] = None
         self.connected = False
+        self.in_memory_audit_logs: Dict[str, List[Dict[str, Any]]] = {}
+        self.in_memory_sessions: Dict[str, List[Dict[str, Any]]] = {}
 
     def connect(self) -> bool:
         url = os.getenv("SUPABASE_URL")
@@ -200,36 +202,54 @@ class SupabaseDatabase:
     # AUDIT LOGS
     # ====================
     def add_audit_log(self, meeting_id: str, event_type: str, title: str, message: str, confidence: float = None, is_critical: bool = False, metadata: Dict[str, Any] = None) -> bool:
-        if not self.connected: return False
+        entry = {
+            "meeting_id": meeting_id,
+            "event_type": event_type,
+            "title": title,
+            "message": message,
+            "confidence": confidence,
+            "is_critical": is_critical,
+            "metadata": metadata or {},
+            "timestamp": utc_now().isoformat()
+        }
+        if meeting_id not in self.in_memory_audit_logs:
+            self.in_memory_audit_logs[meeting_id] = []
+        self.in_memory_audit_logs[meeting_id].append(entry)
+
+        if not self.connected:
+            return True
         try:
-            self.supabase.table("audit_logs").insert({
-                "meeting_id": meeting_id,
-                "event_type": event_type,
-                "title": title,
-                "message": message,
-                "confidence": confidence,
-                "is_critical": is_critical,
-                "metadata": metadata or {}
-            }).execute()
+            self.supabase.table("audit_logs").insert(entry).execute()
             return True
         except Exception as e:
             print(f"[DB Error] {e}")
             return False
 
     def get_audit_logs(self, meeting_id: str, limit: int = 50) -> List[Dict[str, Any]]:
-        if not self.connected: return []
+        if not self.connected:
+            logs = list(reversed(self.in_memory_audit_logs.get(meeting_id, [])))
+            return logs[:limit]
         try:
             res = self.supabase.table("audit_logs").select("*").eq("meeting_id", meeting_id).order("timestamp", desc=True).limit(limit).execute()
-            return res.data
+            return res.data or []
         except Exception as e:
             print(f"[DB Error] {e}")
-            return []
+            logs = list(reversed(self.in_memory_audit_logs.get(meeting_id, [])))
+            return logs[:limit]
 
     # ====================
     # SESSIONS
     # ====================
     def create_meeting_session(self, meeting_id: str) -> bool:
-        if not self.connected: return False
+        if meeting_id not in self.in_memory_sessions:
+            self.in_memory_sessions[meeting_id] = []
+        self.in_memory_sessions[meeting_id].append({
+            "meeting_id": meeting_id,
+            "status": "active",
+            "started_at": utc_now().isoformat()
+        })
+        if not self.connected:
+            return True
         try:
             self.supabase.table("meeting_sessions").insert({
                 "meeting_id": meeting_id,
@@ -241,7 +261,12 @@ class SupabaseDatabase:
             return False
 
     def end_session(self, meeting_id: str) -> bool:
-        if not self.connected: return False
+        for s in self.in_memory_sessions.get(meeting_id, []):
+            if s.get("status") == "active":
+                s["status"] = "ended"
+                s["ended_at"] = utc_now().isoformat()
+        if not self.connected:
+            return True
         try:
             self.supabase.table("meeting_sessions").update({
                 "status": "ended",
@@ -257,7 +282,28 @@ class SupabaseDatabase:
         and session duration from the sessions table. The previous stub
         always returned zeros while the README advertised risk scoring."""
         if not self.connected:
-            return {"meeting_id": meeting_id, "total_incidents": 0, "critical_incidents": 0, "duration_minutes": 0}
+            logs = self.in_memory_audit_logs.get(meeting_id, [])
+            total = len(logs)
+            critical = sum(1 for l in logs if l.get("is_critical"))
+            sessions = self.in_memory_sessions.get(meeting_id, [])
+            duration_minutes = 0.0
+            now = utc_now()
+            for s in sessions:
+                start_raw, end_raw = s.get("started_at"), s.get("ended_at")
+                if not start_raw:
+                    continue
+                try:
+                    start = datetime.fromisoformat(start_raw.replace("Z", "+00:00"))
+                    end = datetime.fromisoformat(end_raw.replace("Z", "+00:00")) if end_raw else now
+                    duration_minutes += max(0.0, (end - start).total_seconds() / 60.0)
+                except (ValueError, TypeError):
+                    continue
+            return {
+                "meeting_id": meeting_id,
+                "total_incidents": total,
+                "critical_incidents": critical,
+                "duration_minutes": round(duration_minutes, 1)
+            }
         try:
             logs_res = (
                 self.supabase.table("audit_logs")

@@ -221,3 +221,32 @@ def test_liveness_challenge_route_scoped(client):
 
     assert ld.get_challenge_state("CHRTXXX")["active"] is True
     assert ld.get_challenge_state("CHRTYYY")["active"] is False
+
+
+def test_audit_logs_and_analytics_isolation():
+    from database import db
+    import state
+
+    # Meeting 1
+    state.add_audit_log("AUDIT_M1", "gaze", "Look Away", "Looking left", is_critical=False)
+    state.add_audit_log("AUDIT_M1", "person", "Multiple Persons", "Two people detected", is_critical=True)
+
+    # Meeting 2
+    state.add_audit_log("AUDIT_M2", "tab", "Tab Switch", "Switched tab", is_critical=False)
+
+    m1_logs = db.get_audit_logs("AUDIT_M1")
+    m2_logs = db.get_audit_logs("AUDIT_M2")
+
+    assert len(m1_logs) == 2
+    assert len(m2_logs) == 1
+    assert any(l["title"] == "Multiple Persons" for l in m1_logs)
+    assert m2_logs[0]["title"] == "Tab Switch"
+
+    m1_analytics = db.get_meeting_analytics("AUDIT_M1")
+    assert m1_analytics["total_incidents"] == 2
+    assert m1_analytics["critical_incidents"] == 1
+
+    m2_analytics = db.get_meeting_analytics("AUDIT_M2")
+    assert m2_analytics["total_incidents"] == 1
+    assert m2_analytics["critical_incidents"] == 0
+

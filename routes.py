@@ -975,6 +975,7 @@ def gaze_frame():
         return jsonify({"error": str(exc)}), 500
 
 @bp.route("/health", methods=["GET"])
+@bp.route("/api/health", methods=["GET"])
 def health():
     return jsonify(
         {
@@ -985,6 +986,59 @@ def health():
             "advancedDetector": gaze_detector.metadata,
         }
     )
+
+@bp.route("/api/ice-servers", methods=["GET", "OPTIONS"])
+def get_ice_servers():
+    if request.method == "OPTIONS":
+        return jsonify({}), 200
+
+    meeting_id = (
+        request.args.get("meetingId")
+        or request.args.get("meeting_id")
+        or _verified_meeting_id()
+    ).strip().upper()
+
+    # Authorization: verified candidate, authorized host, or request referencing an existing room
+    if not (
+        _is_candidate_request()
+        or _is_host_request(meeting_id)
+        or (meeting_id and state.get_meeting_room(meeting_id))
+    ):
+        return jsonify({"error": "Unauthorized"}), 401
+
+    ice_servers = [
+        {"urls": "stun:stun.l.google.com:19302"},
+        {"urls": "stun:stun1.l.google.com:19302"},
+        {"urls": "stun:stun2.l.google.com:19302"},
+        {"urls": "stun:global.stun.twilio.com:3478"},
+    ]
+
+    custom_json = os.getenv("ICE_SERVERS_JSON")
+    if custom_json:
+        try:
+            parsed = json.loads(custom_json)
+            if isinstance(parsed, list):
+                ice_servers.extend(parsed)
+        except Exception:
+            pass
+
+    turn_url = os.getenv("TURN_URL") or os.getenv("COTURN_URL")
+    if turn_url:
+        urls = [u.strip() for u in turn_url.split(",") if u.strip()]
+        turn_entry = {"urls": urls if len(urls) > 1 else urls[0]}
+        turn_user = os.getenv("TURN_USERNAME")
+        turn_cred = os.getenv("TURN_CREDENTIAL") or os.getenv("TURN_PASSWORD")
+        if turn_user:
+            turn_entry["username"] = turn_user
+        if turn_cred:
+            turn_entry["credential"] = turn_cred
+        ice_servers.append(turn_entry)
+
+    return jsonify({
+        "iceServers": ice_servers,
+        "iceTransportPolicy": "all",
+        "bundlePolicy": "max-bundle",
+    }), 200
 
 from audio_analyzer import process_audio_chunk, get_audio_session, reset_audio_session
 from liveness_detector import analyze_liveness, _reset_liveness_state, issue_challenge

@@ -161,22 +161,19 @@ def remove_participant(meeting_id, user_id):
         ]
 
 def add_audit_log(meeting_id, event_type, title, message, confidence=None, is_critical=False, metadata=None):
-    """Add audit log to Supabase."""
-    if db.connected:
-        db.add_audit_log(meeting_id, event_type, title, message, confidence, is_critical, metadata)
+    """Add audit log to database / state."""
+    db.add_audit_log(meeting_id, event_type, title, message, confidence, is_critical, metadata)
 
 def start_session(meeting_id):
-    """Start session in Supabase."""
-    if db.connected:
-        db.create_meeting_session(meeting_id)
+    """Start session in database / state."""
+    db.create_meeting_session(meeting_id)
     session_started_at[meeting_id] = time.time()
 
 def end_session(meeting_id):
-    """End session in Supabase and memory."""
+    """End session in database and memory."""
     room_id = (meeting_id or "").upper()
     if room_id in meeting_rooms:
         meeting_rooms[room_id]["status"] = "ended"
-    if db.connected:
-        db.end_session(meeting_id)
+    db.end_session(meeting_id)
     session_started_at.pop(meeting_id, None)
 

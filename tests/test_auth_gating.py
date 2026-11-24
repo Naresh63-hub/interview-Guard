@@ -285,3 +285,54 @@ def test_host_dashboard_no_session_renders_empty_token(host_client_with_token, f
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
     assert 'window.HOST_TOKEN = ""' in html
+
+
+# ─── ICE Servers & Health Endpoint Tests ────────────────────────────────────
+
+
+def test_api_health_endpoint(client):
+    resp = client.get("/api/health")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data.get("ok") is True
+
+
+def test_ice_servers_unauthorized_without_session(client):
+    resp = client.get("/api/ice-servers")
+    assert resp.status_code == 401
+
+
+def test_ice_servers_serves_verified_candidate(client):
+    with client.session_transaction() as sess:
+        sess["candidate_verified_meeting"] = "ICEROOM1"
+    resp = client.get("/api/ice-servers?meetingId=ICEROOM1")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert "iceServers" in data
+    assert any("stun:" in str(s.get("urls")) for s in data["iceServers"])
+
+
+def test_ice_servers_serves_host_with_token(client, host_client_with_token):
+    host_c, meeting_id, host_token = host_client_with_token
+    resp = host_c.get(f"/api/ice-servers?meetingId={meeting_id}")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert "iceServers" in data
+
+
+def test_ice_servers_incorporates_turn_env(client, monkeypatch):
+    with client.session_transaction() as sess:
+        sess["candidate_verified_meeting"] = "ICEROOM2"
+    monkeypatch.setenv("TURN_URL", "turn:relay.example.com:443")
+    monkeypatch.setenv("TURN_USERNAME", "testuser")
+    monkeypatch.setenv("TURN_CREDENTIAL", "secretpass")
+
+    resp = client.get("/api/ice-servers?meetingId=ICEROOM2")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    servers = data["iceServers"]
+    turn_entries = [s for s in servers if "turn:relay.example.com:443" in s.get("urls", "")]
+    assert len(turn_entries) == 1
+    assert turn_entries[0]["username"] == "testuser"
+    assert turn_entries[0]["credential"] == "secretpass"
+

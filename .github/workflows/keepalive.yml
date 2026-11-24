@@ -1,0 +1,18 @@
+name: Render Service Keep-Alive
+
+on:
+  schedule:
+    # Runs every 14 minutes to prevent Render free-tier instance idle spin-down
+    - cron: '*/14 * * * *'
+  workflow_dispatch: # Allows manual trigger from Actions tab
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render Service Health Endpoint
+        run: |
+          HEALTH_URL="https://interview-guard-s702.onrender.com/health"
+          echo "Pinging $HEALTH_URL..."
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 45 "$HEALTH_URL" || echo "failed")
+          echo "Response HTTP status: $STATUS"
