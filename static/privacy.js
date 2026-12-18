@@ -63,11 +63,11 @@ class PrivacyController {
             left: 0;
             right: 0;
             bottom: 0;
-            background: rgba(0, 0, 0, 0.8);
+            background: rgba(0, 0, 0, 0.85);
             display: flex;
             align-items: center;
             justify-content: center;
-            z-index: 10000;
+            z-index: 10020;
         `;
         
         consentDialog.innerHTML = `
@@ -127,6 +127,7 @@ class PrivacyController {
             this.privacySettings.consentDate = new Date().toISOString();
             this.savePrivacySettings();
             consentDialog.remove();
+            window.dispatchEvent(new CustomEvent('privacy_consent_accepted'));
         });
         
         document.getElementById('customize-consent').addEventListener('click', () => {
@@ -146,7 +147,7 @@ class PrivacyController {
             display: flex;
             align-items: center;
             justify-content: center;
-            z-index: 10001;
+            z-index: 10021;
         `;
         
         customizeDialog.innerHTML = `
@@ -254,6 +255,7 @@ class PrivacyController {
             this.savePrivacySettings();
             customizeDialog.remove();
             parentDialog.remove();
+            window.dispatchEvent(new CustomEvent('privacy_consent_accepted'));
         });
         
         document.getElementById('cancel-privacy').addEventListener('click', () => {

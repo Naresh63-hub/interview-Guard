@@ -22,9 +22,15 @@
             }
 
             this.isInitializing = true;
+            this.initStartedAt = Date.now();
+            this.updateEngineBadge("Loading WASM...", "yellow");
             try {
-                // Ensure WebGL backend is ready
-                await tf.setBackend("webgl");
+                // Ensure WebGL backend is ready (gracefully fall back to CPU if WebGL is unavailable)
+                try {
+                    await tf.setBackend("webgl");
+                } catch (_) {
+                    await tf.setBackend("cpu");
+                }
                 await tf.ready();
 
                 const model = faceLandmarksDetection.SupportedModels.MediaPipeFaceMesh;

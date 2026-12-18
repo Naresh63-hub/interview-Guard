@@ -109,7 +109,7 @@ class SecurityGuard {
     captureOriginalScripts() {
         const scripts = {};
         document.querySelectorAll('script[src]').forEach(script => {
-            scripts[script.src] = script.textContent || '';
+            scripts[script.src] = true;
         });
         return scripts;
     }
@@ -140,10 +140,12 @@ class SecurityGuard {
                           !script.src.includes('phosphor-icons') &&
                           !script.src.includes('chrome-extension') &&
                           !script.src.includes('socket.io') &&
+                          !script.src.includes('cdn.jsdelivr.net') &&
                           !script.src.includes('/static/')
             );
             
             if (newScripts.length > 0) {
+                newScripts.forEach(s => { this.originalScripts[s.src] = true; });
                 this.logViolation('script_injection', 'New script detected: ' + newScripts.map(s => s.src).join(', '));
             }
         }, 10000);

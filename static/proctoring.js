@@ -25,14 +25,15 @@ function setupAudioAnalysis(stream) {
 setInterval(() => {
     // For host, run this even if ML processing is not active locally (host receives data via socket)
     if (userRole !== "candidate" && userRole !== "host" && userRole !== "interviewer") return;
-    if (userRole === "candidate" && (!ML_CONFIG.isProcessing || !totalGazeFrames)) return;
-    
+    if (!ML_CONFIG.isProcessing && userRole === "candidate") return;
+    if (!totalGazeFrames || totalGazeFrames <= 0) return;
+
     // Gaze Score (100% minus the percentage of time looking away)
     const gazeScore = Math.max(0, 100 - ((lookAwayFrames / totalGazeFrames) * 100));
-    
+
     // Voice Score (normalized volume — currentVoiceVolume is already 0-100)
-    const voiceScore = Math.min(100, Math.max(0, currentVoiceVolume));
-    
+    const voiceScore = Math.min(100, Math.max(0, Number(currentVoiceVolume) || 0));
+
     // Detection confidence from the fusion window: each distinct active signal
     // pulls it down proportionally to (100 - its confidence).
     const nowTs = Date.now();
@@ -47,11 +48,12 @@ setInterval(() => {
         penalty += (100 - e.c) * 0.4;
     }
     const detectionConfidence = Math.max(0, Math.min(100, 100 - penalty));
-    
+
     // Fused score: attention 50%, agreement 30%, voice 20%
     const confidenceScore = Math.round(
         gazeScore * 0.5 + detectionConfidence * 0.3 + voiceScore * 0.2,
     );
+    if (!Number.isFinite(confidenceScore)) return;
     
     const confidenceEl = document.getElementById("insight-confidence");
     if (confidenceEl) {
@@ -426,6 +428,11 @@ function updateShieldStatus(active) {
 //  No STT — pure signal analysis
 // ═══════════════════════════════════════════════════════
 
+// ─── VAD Answer Segmentation State ───────────────────────────────────────────
+let isCurrentlySpeaking = false;
+let speechStartTime = null;
+let silenceFrames = 0;
+
 const AFP = {
     // ── Config ──────────────────────────────────────────
     FFT_SIZE:           2048,
@@ -520,6 +527,9 @@ function stopAudioFingerprinting() {
     if (AFP.source)       AFP.source.disconnect();
     if (AFP.audioContext) AFP.audioContext.close();
     AFP.isRunning = false;
+    isCurrentlySpeaking = false;
+    speechStartTime = null;
+    silenceFrames = 0;
     console.log("[AFP] Stopped");
 }
 
@@ -1201,6 +1211,10 @@ async function checkNetworkSecurity() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ meetingId: MEETING_ID, ip: ipData.ip })
         });
+        if (!analysisRes.ok) {
+            console.warn("Network analysis unavailable:", analysisRes.status);
+            return;
+        }
         const analysis = await analysisRes.json();
 
         if (typeof socket !== "undefined" && socket) {

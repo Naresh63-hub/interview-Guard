@@ -164,7 +164,9 @@ let sessionHeartbeatId = null;
 let latestSessionStatus = null;
 let backendAvailable = false;
 const currentDisplayName =
+    (window.DISPLAY_NAME && window.DISPLAY_NAME.trim()) ||
     localStorage.getItem("displayName") ||
+    (userRole !== "candidate" && window.ROOM_HOST && window.ROOM_HOST.trim()) ||
     (userRole === "candidate" ? "Candidate" : "Interviewer");
 const CHAT_STORAGE_KEY = "sessionChatMessages";
 
@@ -606,7 +608,7 @@ async function joinSession() {
                 } catch (error) {
                     console.warn("session heartbeat failed:", error.message);
                 }
-            }, 5000);
+            }, 10000);
         }
     } catch (error) {
         console.warn("joinSession failed:", error.message);
@@ -1653,7 +1655,11 @@ window.addEventListener("load", async () => {
     console.log("[Init] Page loading for role:", window.userRole);
     initTheme();
     // Populate User Profile Header
-    const nameStr = localStorage.getItem("displayName") || "User";
+    const nameStr =
+        (window.DISPLAY_NAME && window.DISPLAY_NAME.trim()) ||
+        localStorage.getItem("displayName") ||
+        (userRole !== "candidate" && window.ROOM_HOST && window.ROOM_HOST.trim()) ||
+        (userRole === "candidate" ? "Candidate" : "Interviewer");
     let rawRoleStr = window.userRole || localStorage.getItem("role") || "CANDIDATE";
     if (rawRoleStr === "host") rawRoleStr = "interviewer";
     const roleStr = rawRoleStr;

@@ -119,15 +119,23 @@ async function processFrame() {
     if (videoElement.readyState < 2) return; // FIX: Wait until video has data
 
     // 1. Client-Side WebAssembly (WASM) Fast Path (Zero Server RAM / Zero Network Latency)
-    if (window.wasmProctoringEngine && window.wasmProctoringEngine.isReady()) {
-        try {
-            const wasmVerdict = await window.wasmProctoringEngine.analyzeFrame(videoElement);
-            if (wasmVerdict) {
-                handleProctoringVerdict(wasmVerdict);
-                return;
+    if (window.wasmProctoringEngine) {
+        if (window.wasmProctoringEngine.isReady()) {
+            try {
+                const wasmVerdict = await window.wasmProctoringEngine.analyzeFrame(videoElement);
+                if (wasmVerdict) {
+                    handleProctoringVerdict(wasmVerdict);
+                    return;
+                }
+            } catch (e) {
+                console.warn("[ML] WASM frame processing failed, falling back to server:", e);
             }
-        } catch (e) {
-            console.warn("[ML] WASM frame processing failed, falling back to server:", e);
+        } else if (
+            window.wasmProctoringEngine.isInitializing &&
+            Date.now() - (window.wasmProctoringEngine.initStartedAt || 0) < 10000
+        ) {
+            // Wait up to 10s for in-browser TensorFlow/WASM model load instead of hammering /analyze
+            return;
         }
     }
 

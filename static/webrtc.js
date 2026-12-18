@@ -831,7 +831,15 @@ function setupSocket() {
         if (userRole === "host" || userRole === "interviewer") {
             // Mark proctoring as active when host receives first gaze data
             window.proctoringActive = true;
+            if (typeof totalGazeFrames !== "undefined") totalGazeFrames++;
             updateGazeUI(data.gazeData);
+            const aiLabel = document.getElementById("badge-ai-engine-label");
+            const aiBadge = document.getElementById("badge-ai-engine");
+            if (aiLabel && aiBadge && data.gazeData) {
+                const isClientWasm = data.gazeData.source === "client-wasm";
+                aiLabel.textContent = isClientWasm ? "AI: Candidate WASM" : "AI: Server Active";
+                aiBadge.className = isClientWasm ? "status-badge green" : "status-badge yellow";
+            }
             if (data.gazeData && data.gazeData.annotatedFrame) {
                 const img = document.getElementById("annotated-gaze-feed");
                 if (img) img.src = data.gazeData.annotatedFrame;

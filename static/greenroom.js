@@ -236,12 +236,19 @@
         btnSetup.addEventListener("click", openGreenRoom);
     }
 
-    // Auto-launch Green Room for candidates on initial join
+    // Auto-launch Green Room for candidates on initial join (wait for privacy consent if shown)
     window.addEventListener("DOMContentLoaded", () => {
         const meetingId = window.MEETING_ID || "";
         const alreadyPassed = meetingId ? sessionStorage.getItem(`greenroom_passed_${meetingId}`) === "1" : false;
 
-        if (isCandidate() && !alreadyPassed) {
+        if (!isCandidate() || alreadyPassed) return;
+
+        const consentOpen = !!document.getElementById("privacy-consent-dialog");
+        if (consentOpen) {
+            window.addEventListener("privacy_consent_accepted", () => {
+                openGreenRoom();
+            }, { once: true });
+        } else {
             openGreenRoom();
         }
     });

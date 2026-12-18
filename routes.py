@@ -19,7 +19,7 @@ from advanced_gaze_detector import AdvancedGazeDetector
 from database import db
 
 # Rate limiter for API routes
-limiter = Limiter(key_func=get_remote_address, default_limits=["100 per minute"])
+limiter = Limiter(key_func=get_remote_address, default_limits=["600 per minute"])
 
 bp = Blueprint('main', __name__)
 
@@ -372,6 +372,7 @@ def host_dashboard(meeting_id):
         meeting_id=meeting_id,
         room_title=room.get("title", "Interview Session"),
         room_host=room.get("host", session.get('displayName', 'Host')),
+        display_name=session.get('displayName') or room.get("host", "Interviewer"),
         host_token=session.get(f"host_token_{meeting_id}", ""),
     )
 
@@ -394,6 +395,7 @@ def candidate_dashboard(meeting_id):
         meeting_id=meeting_id,
         room_title=room.get("title", "Interview Session"),
         room_host=room.get("host", "Host"),
+        display_name=session.get('displayName', 'Candidate'),
     )
 
 @bp.route("/audit_log")
@@ -457,9 +459,7 @@ def api_calibrate():
 # --------------------------------------------------------------------------- #
 # API Routes
 # --------------------------------------------------------------------------- #
-@bp.route("/session/join", methods=["POST", "OPTIONS"])
-@bp.route("/session/heartbeat", methods=["POST", "OPTIONS"])
-def session_join():
+def _handle_session_join(is_heartbeat: bool = False):
     if request.method == "OPTIONS":
         return jsonify({}), 200
 
@@ -487,22 +487,32 @@ def session_join():
         return jsonify({"error": "Unauthorized"}), 401
 
     meeting_participants = state.active_participants.setdefault(meeting_id, {})
+    existing_name = (meeting_participants.get(role) or {}).get("displayName")
     meeting_participants[role] = {
-        "displayName": display_name or role.title(),
+        "displayName": display_name or existing_name or role.title(),
         "lastSeen": time.time(),
     }
 
-    if role == "candidate":
+    if role == "candidate" and not is_heartbeat:
         # Fresh interview: install clean per-meeting state (pose EMA,
         # anomaly/reflection streaks, YOLO hit counters, blink history,
-        # audio streaks) for THIS room only. Previously the candidate join
-        # reset the single global detector state, wiping another live
-        # interview mid-session.
+        # audio streaks) for THIS room only. Heartbeats must NOT wipe live state.
         gaze_detector.reset_meeting(meeting_id)
         _reset_liveness_state(meeting_id)
         reset_audio_session(meeting_id)
 
     return jsonify(_session_status_payload(meeting_id))
+
+
+@bp.route("/session/join", methods=["POST", "OPTIONS"])
+def session_join():
+    return _handle_session_join(is_heartbeat=False)
+
+
+@bp.route("/session/heartbeat", methods=["POST", "OPTIONS"])
+@limiter.exempt
+def session_heartbeat():
+    return _handle_session_join(is_heartbeat=True)
 
 @bp.route("/session/leave", methods=["POST", "OPTIONS"])
 @bp.route("/leave", methods=["POST", "OPTIONS"])
@@ -1239,34 +1249,67 @@ def analyze_network():
         return jsonify({"error": "Candidate session required for network analysis"}), 403
 
     data = request.get_json(silent=True) or {}
-    client_ip = data.get("ip")
-    
+    client_ip = (data.get("ip") or "").strip()
+
     if not client_ip:
         return jsonify({"error": "No IP provided"}), 400
 
-    try:
-        # Query ip-api.com for proxy/VPN data (HTTPS: avoids sending the
-        # probe over plaintext and closes the earlier SSRF-via-IP-parameter
-        # vector; the IP is still user-supplied, so it is URL-encoded and
-        # restricted to literal IPv4/IPv6 addresses below).
-        client_ip = client_ip.strip()
-        if not re.fullmatch(r"[0-9a-fA-F:.%]+", client_ip):
-            return jsonify({"error": "Invalid IP address format"}), 400
-        url = f"https://ip-api.com/json/{urllib.parse.quote(client_ip)}?fields=status,country,city,isp,proxy,hosting,query"
-        req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
-        with urllib.request.urlopen(req, timeout=5) as response:
-            result = json.loads(response.read().decode())
-            
-        if result.get("status") != "success":
-            return jsonify({"error": "IP lookup failed"}), 500
+    if not re.fullmatch(r"[0-9a-fA-F:.%]+", client_ip):
+        return jsonify({"error": "Invalid IP address format"}), 400
 
-        is_suspicious = result.get("proxy", False) or result.get("hosting", False)
-        
-        return jsonify({
-            "ip": result.get("query"),
-            "location": f"{result.get('city')}, {result.get('country')}",
-            "isp": result.get("isp"),
-            "is_vpn_or_proxy": is_suspicious
-        })
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    encoded_ip = urllib.parse.quote(client_ip)
+
+    # 1. Primary lookup: ipwho.is (supports free HTTPS JSON API)
+    try:
+        req = urllib.request.Request(
+            f"https://ipwho.is/{encoded_ip}",
+            headers={"User-Agent": "Intervue-Proctoring/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=4) as response:
+            result = json.loads(response.read().decode())
+        if result.get("success") is True:
+            conn = result.get("connection") or {}
+            sec = result.get("security") or {}
+            is_suspicious = bool(sec.get("vpn") or sec.get("proxy") or sec.get("tor") or sec.get("hosting"))
+            city = result.get("city") or ""
+            country = result.get("country") or ""
+            location = ", ".join(p for p in (city, country) if p) or "Unknown"
+            return jsonify({
+                "ip": result.get("ip") or client_ip,
+                "location": location,
+                "isp": conn.get("isp") or conn.get("org") or "Unknown",
+                "is_vpn_or_proxy": is_suspicious,
+            })
+    except Exception:
+        pass
+
+    # 2. Secondary lookup: ip-api.com (server-side HTTP; free tier blocks HTTPS)
+    try:
+        req = urllib.request.Request(
+            f"http://ip-api.com/json/{encoded_ip}?fields=status,country,city,isp,proxy,hosting,query",
+            headers={"User-Agent": "Intervue-Proctoring/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=4) as response:
+            result = json.loads(response.read().decode())
+        if result.get("status") == "success":
+            is_suspicious = bool(result.get("proxy") or result.get("hosting"))
+            city = result.get("city") or ""
+            country = result.get("country") or ""
+            location = ", ".join(p for p in (city, country) if p) or "Unknown"
+            return jsonify({
+                "ip": result.get("query") or client_ip,
+                "location": location,
+                "isp": result.get("isp") or "Unknown",
+                "is_vpn_or_proxy": is_suspicious,
+            })
+    except Exception:
+        pass
+
+    # 3. Graceful fallback when upstream IP-geo providers are unreachable/rate-limited
+    return jsonify({
+        "ip": client_ip,
+        "location": "Unknown",
+        "isp": "Unknown",
+        "is_vpn_or_proxy": False,
+        "lookup_unavailable": True,
+    }), 200

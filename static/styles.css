@@ -1936,10 +1936,14 @@ body.login-page {
     margin-bottom: 1rem;
 }
 
-/* ─── Candidate Role (hides side panels) ─────────────── */
+/* ─── Candidate Role (hides side panels & host-only badges) ─────────────── */
 body.role-candidate .left-panel,
 body.role-candidate .right-panel,
-body.role-candidate .status-indicators,
+body.role-candidate #badge-shield,
+body.role-candidate #badge-screen,
+body.role-candidate #badge-screen-share,
+body.role-candidate #badge-focus,
+body.role-candidate #badge-ext,
 body.role-candidate .session-info .user-profile {
     display: none !important;
 }

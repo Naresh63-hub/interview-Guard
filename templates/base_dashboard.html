@@ -12,7 +12,7 @@
             rel="stylesheet"
         />
         <script src="https://unpkg.com/@phosphor-icons/web"></script>
-        <link rel="stylesheet" href="/static/styles.css?v=2" />
+        <link rel="stylesheet" href="/static/styles.css?v=3" />
         {% block head %}{% endblock %}
     </head>
 
@@ -476,6 +476,8 @@
 
         <script>
             window.MEETING_ID = "{{ meeting_id }}";
+            window.ROOM_HOST = "{{ room_host or '' }}";
+            window.DISPLAY_NAME = "{{ display_name or '' }}";
             window.HOST_TOKEN = "{{ host_token or '' }}";
             if (!window.HOST_TOKEN) {
                 const stored = sessionStorage.getItem('hostToken_' + window.MEETING_ID);

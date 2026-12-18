@@ -7,6 +7,7 @@ from flask_cors import CORS
 from flask_socketio import SocketIO
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 # --------------------------------------------------------------------------- #
 # Load environment variables
@@ -22,6 +23,9 @@ app = Flask(
     template_folder="templates",
     static_folder="static",
 )
+# Respect reverse-proxy headers (X-Forwarded-For/Proto/Host on Render) so
+# rate limiting and signed links identify real client IPs instead of the proxy.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 # --------------------------------------------------------------------------- #
 # Flask Secret Key
@@ -67,7 +71,7 @@ limiter = Limiter(
     app=app,
     key_func=get_remote_address,
     default_limits=[
-        "200 per minute",
+        "600 per minute",
         "50 per second",
     ],
     storage_uri="memory://",

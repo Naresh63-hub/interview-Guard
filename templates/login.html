@@ -114,8 +114,11 @@ document.getElementById('hostForm').addEventListener('submit', async (e) => {
             errEl.style.display = 'block';
             return;
         }
-        // Persist capability token in sessionStorage for page-level access
+        // Persist capability token and host display name for dashboard header
         sessionStorage.setItem('hostToken_' + data.meetingId, data.hostToken);
+        if (body.hostName) {
+            localStorage.setItem('displayName', body.hostName);
+        }
         window.location.href = '/host_dashboard/' + data.meetingId;
     } catch (ex) {
         errEl.textContent = 'Network error: ' + ex.message;
@@ -142,6 +145,9 @@ document.getElementById('candidateForm').addEventListener('submit', async (e) =>
             errEl.textContent = data.error || 'Request failed';
             errEl.style.display = 'block';
             return;
+        }
+        if (body.displayName) {
+            localStorage.setItem('displayName', body.displayName);
         }
         window.location.href = '/candidate_dashboard/' + data.meetingId;
     } catch (ex) {
